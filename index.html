@@ -31,6 +31,13 @@
   .logo-entrada { display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
   .logo-nome { font-size: 26px; font-weight: 600; color: #505050; margin: 6px 0 8px; letter-spacing: .5px; }
   .ferro { display: block; margin: 0 auto; }
+  .pecas-tipo { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 6px 14px; margin: 6px 0 4px; }
+  .pt-linha { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border: 1px solid var(--linha); border-radius: 8px; }
+  .pt-linha.pt-com { border-color: var(--acao); background: #eef4fa; }
+  .pt-nome { flex: 1; min-width: 0; }
+  .pt-linha button { width: 38px; height: 38px; border-radius: 8px; border: 1px solid var(--linha); background: #fff; font-size: 20px; cursor: pointer; flex: none; }
+  .pt-linha .pt-qtd { width: 56px; text-align: center; font-size: 18px; padding: 6px 2px; flex: none; }
+  .pt-total { margin: 6px 0 10px; font-size: 18px; }
   .grafico-dias { display: flex; align-items: stretch; gap: 3px; height: 220px; margin-top: 12px; }
   .gb-col { flex: 1; min-width: 0; display: flex; flex-direction: column; cursor: pointer; border-radius: 4px; }
   .gb-col:hover { background: #f1f4f7; }
@@ -458,6 +465,7 @@
     return '<table><tr><th>Data</th><th>Tipo</th><th>Descrição</th><th class="num">Peças</th><th class="num">Valor</th><th>Fatura</th><th>Por</th><th></th></tr>' +
       movs.map(function (m) {
         return '<tr class="' + (m.anulado ? 'anulado' : '') + '"><td>' + dataHora(m.dataHora) + '</td><td>' + esc(NOMES_TIPO[m.tipo] || m.tipo) + '</td><td>' + esc(m.descricao) +
+          (m.pecasDetalhe && m.pecasDetalhe.length ? '<br><span class="suave">' + esc(textoDetalhe(m.pecasDetalhe)) + '</span>' : '') +
           (m.anulado ? '<br><span class="suave">Anulado: ' + esc(m.motivoAnulacao) + '</span>' : '') +
           '</td><td class="num">' + (m.pecas || '') + '</td><td class="num">' + (m.valor ? euros(m.valor) : '') + '</td><td>' + estadoFatura(m) + '</td><td>' + esc(m.utilizador) + '</td>' +
           '<td>' + (m.anulado ? (eAdmin() ? '<button class="btn sec peq" data-apagar="' + esc(m.id) + '">Apagar</button>' : '') : '<button class="btn sec peq" data-anular="' + esc(m.id) + '">Anular</button>') + '</td></tr>';
@@ -519,7 +527,7 @@
 
   // ------------------------------------------------------------------ vender pack
   function garantirInicio() {
-    if (estado.inicio) return Promise.resolve(estado.inicio);
+    if (estado.inicio && estado.inicio.tiposPeca) return Promise.resolve(estado.inicio);
     return api('inicio').then(function (r) { estado.inicio = r; return r; });
   }
 
@@ -575,18 +583,57 @@
   }
 
   // ------------------------------------------------------------------ entrega
+  // ------------------------------------------------------------------ peças por tipo
+  // Lista de tipos de peça com − / quantidade / +. O total é a soma. "inicial" = { tipoId: qtd }.
+  function seletorPecas(tipos, inicial) {
+    inicial = inicial || {};
+    return '<label>Peças entregues, por tipo</label><div class="pecas-tipo" id="selPecas">' +
+      tipos.map(function (t) {
+        var q = inicial[t.id] || 0;
+        return '<div class="pt-linha' + (q ? ' pt-com' : '') + '" data-tipo="' + esc(t.id) + '"><span class="pt-nome">' + esc(t.nome) + '</span>' +
+          '<button type="button" class="pt-menos" aria-label="Menos ' + esc(t.nome) + '">−</button>' +
+          '<input type="number" class="pt-qtd" min="0" step="1" inputmode="numeric" value="' + q + '" aria-label="Quantidade de ' + esc(t.nome) + '">' +
+          '<button type="button" class="pt-mais" aria-label="Mais ' + esc(t.nome) + '">+</button></div>';
+      }).join('') + '</div><div class="pt-total">Total: <b id="ptTotal">0</b> peças</div>';
+  }
+  function lerSeletorPecas() {
+    var detalhe = [], mapa = {}, total = 0;
+    $$('#selPecas .pt-linha').forEach(function (l) {
+      var q = Math.max(0, parseInt($('.pt-qtd', l).value, 10) || 0);
+      if (q > 0) { detalhe.push({ tipoId: l.getAttribute('data-tipo'), qtd: q }); mapa[l.getAttribute('data-tipo')] = q; total += q; }
+    });
+    return { total: total, detalhe: detalhe, mapa: mapa };
+  }
+  function ligarSeletorPecas(aoMudar) {
+    function mudou() {
+      $$('#selPecas .pt-linha').forEach(function (l) { l.classList.toggle('pt-com', (parseInt($('.pt-qtd', l).value, 10) || 0) > 0); });
+      var r = lerSeletorPecas();
+      $('#ptTotal').textContent = r.total;
+      if (aoMudar) aoMudar(r.total);
+    }
+    $$('#selPecas .pt-linha').forEach(function (l) {
+      var campo = $('.pt-qtd', l);
+      $('.pt-mais', l).onclick = function () { campo.value = (parseInt(campo.value, 10) || 0) + 1; mudou(); };
+      $('.pt-menos', l).onclick = function () { campo.value = Math.max(0, (parseInt(campo.value, 10) || 0) - 1); mudou(); };
+      campo.oninput = mudou;
+    });
+    mudou();
+  }
+  function textoDetalhe(det) {
+    return (det || []).map(function (x) { return x.qtd + ' ' + x.tipo; }).join(', ');
+  }
+
   function modalEntrega(pecasIniciais) {
     garantirInicio().then(function (ini) {
       var c = estado.cliente.cliente;
       var saldo = estado.cliente.saldo.total;
       abrirModal('<h2>Registar entrega — ' + esc(c.nome) + '</h2>' +
         '<p class="suave">Saldo disponível: <b>' + saldo + ' peças</b>. Conta cada artigo como uma peça (um fato com casaco e calças são 2 peças).</p>' +
-        '<label for="nPecas">Número de peças entregues</label><input type="number" id="nPecas" min="1" step="1" inputmode="numeric" value="' + (pecasIniciais || '') + '" style="font-size:24px">' +
+        seletorPecas(ini.tiposPeca || [], pecasIniciais) +
         '<div id="previsao"></div>' +
         '<div class="rodape"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="confirmarEntrega">Confirmar entrega</button></div>', function () {
-        var input = $('#nPecas');
         function atualizar() {
-          var n = parseInt(input.value, 10) || 0;
+          var n = lerSeletorPecas().total;
           var doSaldo = Math.min(n, saldo), avulso = n - doSaldo;
           var valor = Math.round(avulso * ini.precoPeca * 100) / 100;
           var html = '<div class="resumo"><div><span>Descontadas do saldo</span><b>' + doSaldo + '</b></div>' +
@@ -605,19 +652,20 @@
           });
           ligarFaturacao();
         }
-        input.oninput = atualizar;
-        atualizar();
+        var ultimoTotal = -1;
+        ligarSeletorPecas(function (total) { if (total !== ultimoTotal) { ultimoTotal = total; atualizar(); } });
         $('#confirmarEntrega').onclick = function () {
-          var n = parseInt(input.value, 10) || 0;
-          if (n < 1) { mensagem('Escreve o número de peças.', true); return; }
+          var sel = lerSeletorPecas();
+          var n = sel.total;
+          if (n < 1) { mensagem('Indica quantas peças de cada tipo o cliente entregou.', true); return; }
           var avulso = n - Math.min(n, saldo);
-          var dados = { clienteId: c.id, pecas: n };
+          var dados = { clienteId: c.id, pecas: n, detalhe: sel.detalhe };
           if (avulso > 0) {
             var opcao = $('input[name=excedente]:checked');
             if (!opcao) { mensagem('Escolhe cobrar à peça ou vender um pack.', true); return; }
             if (opcao.value === 'pack') {
               fecharModal();
-              modalVenderPack(function () { modalEntrega(n); });
+              modalVenderPack(function () { modalEntrega(sel.mapa); });
               return;
             }
             var fat = lerFaturacao(); if (!fat) return;
@@ -640,21 +688,19 @@
       abrirModal('<h2>Vender à peça — ' + esc(c.nome) + '</h2>' +
         '<p class="suave">Preço por peça: <b>' + euros(ini.precoPeca) + '</b> (IVA incluído). Conta cada artigo como uma peça.' +
         (saldo > 0 ? ' Esta venda <b>não desconta</b> do saldo do cliente (' + saldo + ' peças). Para usar o saldo, usa "Registar entrega".' : '') + '</p>' +
-        '<label for="nPecasAv">Número de peças</label><input type="number" id="nPecasAv" min="1" step="1" inputmode="numeric" style="font-size:24px">' +
+        seletorPecas(ini.tiposPeca || []) +
         '<div class="resumo"><div><span>Total a cobrar</span><b id="totalAv">' + euros(0) + '</b></div></div>' +
         blocoFaturacao(c) +
         '<div class="rodape"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="confirmarAv">Confirmar venda</button></div>', function () {
-        var input = $('#nPecasAv');
-        input.oninput = function () {
-          var n = parseInt(input.value, 10) || 0;
+        ligarSeletorPecas(function (n) {
           $('#totalAv').textContent = euros(Math.round(n * ini.precoPeca * 100) / 100);
-        };
+        });
         ligarFaturacao();
         $('#confirmarAv').onclick = function () {
-          var n = parseInt(input.value, 10) || 0;
-          if (n < 1) { mensagem('Escreve o número de peças.', true); return; }
+          var sel = lerSeletorPecas();
+          if (sel.total < 1) { mensagem('Indica quantas peças de cada tipo o cliente entregou.', true); return; }
           var fat = lerFaturacao(); if (!fat) return;
-          api('registarEntrega', { clienteId: c.id, pecas: n, soAvulso: true, faturacao: fat }).then(function (r) {
+          api('registarEntrega', { clienteId: c.id, pecas: sel.total, detalhe: sel.detalhe, soAvulso: true, faturacao: fat }).then(function (r) {
             fecharModal();
             api('obterCliente', { id: c.id }).then(function (cr) { estado.cliente = cr; desenharCliente(); modalConcluido(r.movimento); });
           }).catch(function () {});
@@ -876,6 +922,10 @@
         '<div style="overflow-x:auto"><table id="tPacks"><tr><th>Nome</th><th>Peças</th><th>Preço (€)</th><th>Desde</th><th>Até</th><th>Ativo</th><th></th></tr>' +
         d.packs.slice().sort(function (a, b) { return (a.ate || '9999') < (b.ate || '9999') ? -1 : (a.ate || '9999') > (b.ate || '9999') ? 1 : Number(a.pecas) - Number(b.pecas); })
           .map(function (p) { return linhaPack(p); }).join('') + linhaPack({}) + '</table></div></div>' +
+        '<div class="cartao"><h2>Tipos de peça</h2><p class="suave">Aparecem ao registar entregas e vendas à peça, por esta ordem. ' +
+        'Desmarcar "Ativo" esconde o tipo sem apagar o histórico.</p>' +
+        '<div style="overflow-x:auto"><table id="tTipos"><tr><th>Nome</th><th>Ordem</th><th>Ativo</th><th></th></tr>' +
+        (d.tiposPeca || []).map(function (t) { return linhaTipoPeca(t); }).join('') + linhaTipoPeca({}) + '</table></div></div>' +
         '<div class="cartao"><h2>Clientes</h2><p class="suave">Procura o cliente e clica em Apagar. A ficha e o saldo são apagados. ' +
         'As vendas e entregas já feitas continuam nos relatórios.</p>' +
         '<input type="text" id="dProcura" placeholder="Procurar cliente por nome, NIF ou telemóvel"><div id="dClientes" style="margin-top:10px"></div></div>' +
@@ -935,6 +985,13 @@
           lojaNome: $('#dNome').value, lojaMorada: $('#dMorada').value, lojaCodigoPostal: $('#dCp').value, lojaTelefone: $('#dTel').value, lojaHorario: $('#dHorario').value
         }).then(function () { estado.inicio = null; mensagem('Definições gravadas.'); }).catch(function () {});
       };
+      $$('[data-gravar-tipo]').forEach(function (b) {
+        b.onclick = function () {
+          var tr = b.closest('tr');
+          api('guardarTipoPeca', { id: b.getAttribute('data-gravar-tipo'), nome: $('.tNome', tr).value, ordem: $('.tOrdem', tr).value, ativo: $('.tAtivo', tr).checked })
+            .then(function () { estado.inicio = null; mensagem('Tipo de peça gravado.'); ecraDefinicoes(); }).catch(function () {});
+        };
+      });
       $$('[data-gravar-pack]').forEach(function (b) {
         b.onclick = function () {
           var tr = b.closest('tr');
@@ -1024,6 +1081,14 @@
         }).catch(function () {});
       };
     });
+  }
+
+  function linhaTipoPeca(t) {
+    var novo = !t.id;
+    return '<tr><td><input type="text" class="tNome" style="min-width:140px" value="' + esc(t.nome) + '" placeholder="' + (novo ? 'Novo tipo de peça' : '') + '"></td>' +
+      '<td><input type="number" class="tOrdem" min="1" step="1" style="width:80px" value="' + esc(t.ordem || '') + '"></td>' +
+      '<td><input type="checkbox" class="tAtivo"' + (novo || t.ativo === 'SIM' ? ' checked' : '') + '></td>' +
+      '<td><button class="btn peq" data-gravar-tipo="' + esc(t.id || '') + '">' + (novo ? 'Acrescentar' : 'Gravar') + '</button></td></tr>';
   }
 
   function linhaPack(p) {
