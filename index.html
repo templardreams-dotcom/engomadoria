@@ -26,6 +26,7 @@
   header .marca { font-weight: 700; letter-spacing: .5px; margin-right: auto; display: flex; align-items: center; gap: 10px; font-size: 18px; }
   .logo { display: block; flex: none; }
   #talao .logo { margin: 0 auto 4px; }
+  @media print { #talao .via-loja { break-before: page; page-break-before: always; } #talao .corte { break-after: avoid; } }
   .logo-cinza { opacity: .72; }
   .logo-branco { filter: invert(1); }
   .logo-entrada { display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
@@ -300,7 +301,8 @@
   function ecraInicio() {
     moldura('<div class="cartao"><div class="linha"><input type="text" id="procura" placeholder="Procurar cliente por nome, NIF ou telemóvel" style="flex:1;min-width:240px">' +
       '<button class="btn" id="novoCliente">Novo cliente</button></div><div id="resultados" style="margin-top:12px"></div></div>' +
-      '<div class="cartao"><h2>Saldos a expirar (próximos 7 dias)</h2><div id="aExpirar" class="vazio">A carregar…</div></div>');
+      '<div class="grelha"><div class="cartao"><h2>Roupa por recolher</h2><div id="porRecolher" class="vazio">A carregar…</div></div>' +
+      '<div class="cartao"><h2>Saldos a expirar (próximos 7 dias)</h2><div id="aExpirar" class="vazio">A carregar…</div></div></div>');
     var caixa = $('#procura');
     var tempo;
     caixa.oninput = function () { clearTimeout(tempo); tempo = setTimeout(procurar, 250); };
@@ -310,6 +312,7 @@
     api('inicio').then(function (r) {
       estado.inicio = r;
       $('#aExpirar').outerHTML = tabelaAExpirar(r.aExpirar);
+      $('#porRecolher').outerHTML = tabelaPorRecolher(r.porRecolher);
       ligarLinhasCliente();
     }).catch(function () {});
   }
@@ -432,6 +435,7 @@
       '<div style="margin-top:12px">' + linhasSaldo + '</div>' + expirados +
       (podeEstender ? '<p style="margin-top:12px"><button class="btn sec peq" id="estender">Estender saldo anterior até à data do pack atual</button></p>' : '') +
       '</div></div>' +
+      cartaoNaLoja(r.porRecolher) +
       '<div class="cartao linha"><button class="btn grande" id="entrega">Registar entrega</button><button class="btn grande" id="vender">Vender pack</button>' +
       '<button class="btn grande" id="venderPeca">Vender à peça</button>' +
       '<button class="btn grande sec" id="talaoBtn">Imprimir talão</button></div>' +
@@ -443,14 +447,59 @@
     $('#vender').onclick = function () { modalVenderPack(); };
     $('#venderPeca').onclick = function () { modalVenderPeca(); };
     $('#talaoBtn').onclick = function () { imprimirTalao(null); };
+    if ($('#recolha')) $('#recolha').onclick = modalRecolha;
     if (podeEstender) $('#estender').onclick = modalEstender;
     $$('[data-libertar]').forEach(function (b) { b.onclick = function () { modalLibertar(b.getAttribute('data-libertar')); }; });
     $$('[data-anular]').forEach(function (b) { b.onclick = function () { modalAnular(b.getAttribute('data-anular')); }; });
     $$('[data-apagar]').forEach(function (b) { b.onclick = function () { modalApagar(b.getAttribute('data-apagar')); }; });
+    $$('[data-talao]').forEach(function (b) { b.onclick = function () { imprimirTalao(b.getAttribute('data-talao')); }; });
     ligarBotoesFatura(pendentes, recarregarCliente);
   }
 
-  var NOMES_TIPO = { PACK: 'Compra de pack', ENTREGA: 'Entrega', LIBERTACAO: 'Saldo libertado', JUNCAO: 'Saldo estendido' };
+  var NOMES_TIPO = { PACK: 'Compra de pack', ENTREGA: 'Entrega', LIBERTACAO: 'Saldo libertado', JUNCAO: 'Saldo estendido', RECOLHA: 'Recolha' };
+
+  // ------------------------------------------------------------------ recolhas
+  // O cliente leva sempre tudo o que deixou: a recolha é só um registo, sem valor nem fatura.
+  function cartaoNaLoja(p) {
+    p = p || { total: 0 };
+    if (!p.total) return '<div class="cartao"><h2>Roupa na loja</h2><p class="vazio">Nada por recolher.</p></div>';
+    return '<div class="cartao cartao-recolha"><div class="linha" style="justify-content:space-between;align-items:flex-start">' +
+      '<div><h2>Roupa na loja</h2><div class="saldo-grande">' + p.total + ' <span style="font-size:20px">peças por recolher</span></div>' +
+      '<p class="suave">Desde ' + data(p.desde) + (p.entregas > 1 ? ' · ' + p.entregas + ' entregas' : '') + '</p>' +
+      '<p>' + esc(textoDetalhe(p.detalhe)) + '</p></div>' +
+      '<button class="btn grande" id="recolha">Registar recolha</button></div></div>';
+  }
+
+  function modalRecolha() {
+    var c = estado.cliente.cliente, p = estado.cliente.porRecolher;
+    abrirModal('<h2>Recolha — ' + esc(c.nome) + '</h2>' +
+      '<p>O cliente leva <b>todas</b> as peças que estão na loja:</p>' +
+      '<table><tr><th>Tipo</th><th class="num">Peças</th></tr>' + p.detalhe.map(function (x) {
+        return '<tr><td>' + esc(x.tipo) + '</td><td class="num">' + x.qtd + '</td></tr>';
+      }).join('') + '<tr><th>Total</th><th class="num">' + p.total + '</th></tr></table>' +
+      '<label for="recolhidoPor">Recolhido por (nome de quem leva a roupa)</label><input type="text" id="recolhidoPor" value="' + esc(c.nome) + '">' +
+      '<p class="suave">É só um registo: não cobra nada, não emite fatura e não mexe no saldo. ' +
+      'A seguir imprime o comprovativo em duas vias: uma para o cliente e outra para a loja, que o cliente assina.</p>' +
+      '<div class="rodape"><button class="btn sec" data-fechar>Cancelar</button><button class="btn" id="confRecolha">Confirmar recolha</button></div>', function () {
+      $('#confRecolha').onclick = function () {
+        var quem = $('#recolhidoPor').value.trim();
+        if (!quem) { mensagem('Escreve o nome de quem está a recolher a roupa.', true); return; }
+        api('registarRecolha', { clienteId: c.id, recolhidoPor: quem }).then(function (r) {
+          fecharModal(); estado.inicio = null;
+          api('obterCliente', { id: c.id }).then(function (cr) { estado.cliente = cr; desenharCliente(); modalConcluido(r.movimento); });
+        }).catch(function () {});
+      };
+    });
+  }
+
+  function tabelaPorRecolher(lista) {
+    if (!lista || !lista.length) return '<p class="vazio">Nenhuma roupa por recolher.</p>';
+    return '<table><tr><th>Cliente</th><th class="num">Peças</th><th>Desde</th></tr>' + lista.map(function (x) {
+      var quando = x.dias === 0 ? 'hoje' : x.dias === 1 ? 'ontem' : 'há ' + x.dias + ' dias';
+      return '<tr class="clicavel" data-cliente="' + esc(x.clienteId) + '"><td>' + esc(x.clienteNome) + '<br><span class="suave">' + esc(x.telemovel) + '</span></td>' +
+        '<td class="num">' + x.pecas + '</td><td>' + data(x.desde) + '<br><span class="suave">' + quando + '</span></td></tr>';
+    }).join('') + '</table>';
+  }
 
   function estadoFatura(m) {
     if (m.estadoFatura === 'EMITIDA') return '<span class="etiqueta e-ok">' + esc(m.numFatura) + '</span>';
@@ -468,7 +517,9 @@
           (m.pecasDetalhe && m.pecasDetalhe.length ? '<br><span class="suave">' + esc(textoDetalhe(m.pecasDetalhe)) + '</span>' : '') +
           (m.anulado ? '<br><span class="suave">Anulado: ' + esc(m.motivoAnulacao) + '</span>' : '') +
           '</td><td class="num">' + (m.pecas || '') + '</td><td class="num">' + (m.valor ? euros(m.valor) : '') + '</td><td>' + estadoFatura(m) + '</td><td>' + esc(m.utilizador) + '</td>' +
-          '<td>' + (m.anulado ? (eAdmin() ? '<button class="btn sec peq" data-apagar="' + esc(m.id) + '">Apagar</button>' : '') : '<button class="btn sec peq" data-anular="' + esc(m.id) + '">Anular</button>') + '</td></tr>';
+          '<td style="white-space:nowrap">' + (m.tipo === 'RECOLHA' && !m.anulado ? '<button class="btn sec peq" data-talao="' + esc(m.id) + '">Comprovativo</button> ' : '') +
+          (m.anulado ? (eAdmin() ? '<button class="btn sec peq" data-apagar="' + esc(m.id) + '">Apagar</button>' : '')
+            : (m.tipo === 'RECOLHA' && !eAdmin() ? '' : '<button class="btn sec peq" data-anular="' + esc(m.id) + '">Anular</button>')) + '</td></tr>';
       }).join('') + '</table>';
   }
 
@@ -564,7 +615,8 @@
 
   function modalConcluido(m) {
     var fat = m.estadoFatura === 'PENDENTE';
-    abrirModal('<h2>' + (m.tipo === 'PACK' ? 'Pack registado' : String(m.descricao).indexOf('Venda à peça') === 0 ? 'Venda à peça registada' : 'Entrega registada') + '</h2>' +
+    abrirModal('<h2>' + (m.tipo === 'PACK' ? 'Pack registado' : m.tipo === 'RECOLHA' ? 'Recolha registada' : String(m.descricao).indexOf('Venda à peça') === 0 ? 'Venda à peça registada' : 'Entrega registada') + '</h2>' +
+      (m.tipo === 'RECOLHA' ? '<p>' + m.pecas + ' peças recolhidas: ' + esc(textoDetalhe(m.pecasDetalhe)) + '</p>' : '') +
       '<p>Saldo atual: <b>' + estado.cliente.saldo.total + ' peças</b></p>' +
       (m.estadoFatura === 'EMITIDA' && m.numFatura ? '<p class="etiqueta e-ok">Fatura emitida no GESFaturação: ' + esc(m.numFatura) + '</p>' : '') +
       (m.estadoFatura === 'RASCUNHO' ? '<p class="etiqueta e-aviso">Fatura criada em rascunho no GESFaturação' + (m.numFatura ? ': ' + esc(m.numFatura) : '') + '. Finaliza-a lá.</p>' : '') +
@@ -786,6 +838,27 @@
   function imprimirTalao(movimentoId) {
     api('dadosTalao', { clienteId: estado.cliente.cliente.id, movimentoId: movimentoId }).then(function (t) {
       var L = function (a, b, cls) { return '<div class="l' + (cls ? ' ' + cls : '') + '"><span>' + esc(a) + '</span><span>' + esc(b) + '</span></div>'; };
+      if (t.recolha) {
+        // Comprovativo de recolha em duas vias: cliente (sem assinatura) e loja (assinada pelo cliente).
+        var via = function (nomeVia, comAssinatura) {
+          return '<div class="c">' + logoSvg(90, 'preto') + '</div><div class="c t">' + esc(t.loja.nome) + '</div>' +
+            '<div class="c">' + esc(t.loja.morada) + '<br>' + esc(t.loja.codigoPostal) + '<br>Tel. ' + esc(t.loja.telefone) + '</div><hr>' +
+            '<div class="c t">COMPROVATIVO DE RECOLHA</div><div class="c">' + nomeVia + '</div>' +
+            (t.recolha.anulada ? '<div class="c t">*** RECOLHA ANULADA ***</div>' : '') + '<hr>' +
+            L('N.º:', t.recolha.numero) + L('Data:', t.recolha.dataHora) + L('Cliente:', t.cliente) + L('Recolhido por:', t.recolha.recolhidoPor) + '<hr>' +
+            t.linhasHoje.map(function (x) { return L(x[0], x[1], x[0].indexOf('  ') === 0 ? 'sub' : 'total'); }).join('') + '<hr>' +
+            '<div>Atendido por: ' + esc(t.recolha.operador) + '</div>' +
+            (comAssinatura
+              ? '<div style="margin-top:8px">Declaro que recebi todas as peças acima indicadas.</div>' +
+                '<div style="margin-top:26px;border-top:1px solid #000;padding-top:2px" class="c">Assinatura do cliente</div>'
+              : '<div class="c" style="margin-top:8px">Guarde este comprovativo.</div>');
+        };
+        $('#talao').innerHTML = via('Via do cliente', false) +
+          '<div class="c corte" style="margin:14px 0;border-top:1px dashed #000;padding-top:2px">corte aqui</div>' +
+          '<div class="via-loja">' + via('Via da loja', true) + '</div>';
+        setTimeout(function () { window.print(); }, 300);
+        return;
+      }
       var html = '<div class="c">' + logoSvg(110, 'preto') + '</div>' +
         '<div class="c t">' + esc(t.loja.nome) + '</div>' +
         '<div class="c">' + ferroImg(50, 'preto') + '</div>' +
