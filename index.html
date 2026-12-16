@@ -4,7 +4,7 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DMT-soluções Lda. — Gestão</title>
+<title>DMT-Soluções Lda. — Gestão</title>
 <link rel="icon" href="https://templardreams-dotcom.github.io/engomadoria/favicon.ico?v=2" sizes="any">
 <link rel="icon" type="image/png" sizes="16x16" href="https://templardreams-dotcom.github.io/engomadoria/favicon-16.png?v=2">
 <link rel="icon" type="image/png" sizes="32x32" href="https://templardreams-dotcom.github.io/engomadoria/favicon-32.png?v=2">
@@ -106,7 +106,7 @@
   .carregar { opacity: .6; pointer-events: none; }
   #talao { display: none; }
 
-  /* Plataforma DMT-soluções: entrada e escolha de negócio */
+  /* Plataforma DMT-Soluções: entrada e escolha de negócio */
   .empresa { text-align: center; margin-bottom: 14px; }
   .empresa .nome-empresa { font-size: 26px; font-weight: 700; color: var(--marca); letter-spacing: .3px; }
   .empresa .sub { color: var(--suave); font-size: 15px; }
@@ -117,7 +117,8 @@
   .icone-pa { width: 56px; height: 56px; border-radius: 50%; background: #6b5a3e; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; flex: none; }
 
   /* Pequeno-almoço */
-  header.pa { background: #4a3f2c; }
+  header.pa { background: #262222; }
+  header.pa .logo { outline: 1px solid rgba(255,255,255,.35); border-radius: 4px; }
   .contador { font-size: 52px; font-weight: 700; line-height: 1; }
   .contador-sub { color: var(--suave); font-size: 15px; margin-top: 6px; }
   .horas-pa { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0 14px; }
@@ -271,9 +272,20 @@
     return '<img class="logo logo-' + estilo + '" src="' + LOGO_PNG + '" width="' + tamanho + '" height="' + tamanho + '" alt="FastWash 2">';
   }
 
+  /** Logótipo d'O Paço (fundo escuro, "O" sublinhado, PAÇO e EXCLUSIVE ACCOMMODATION), desenhado em SVG. */
+  function logoPaco(tamanho) {
+    var f = 'font-family="Century Gothic, Avenir Next, Futura, Segoe UI, Arial, sans-serif" fill="#fff"';
+    return '<svg class="logo" width="' + tamanho + '" height="' + tamanho + '" viewBox="0 0 100 100" role="img" aria-label="O Paço - Exclusive Accommodation">' +
+      '<rect width="100" height="100" rx="10" fill="#231f20"/>' +
+      '<text x="10" y="55" font-size="20" ' + f + ' textLength="14" lengthAdjust="spacingAndGlyphs">O</text>' +
+      '<rect x="10" y="59" width="14" height="2.4" fill="#fff"/>' +
+      '<text x="30" y="55" font-size="20" ' + f + ' textLength="60" lengthAdjust="spacingAndGlyphs">PAÇO</text>' +
+      '<text x="10" y="72" font-size="5.6" ' + f + ' textLength="80" lengthAdjust="spacingAndGlyphs">EXCLUSIVE ACCOMMODATION</text></svg>';
+  }
+
   // ------------------------------------------------------------------ entrada
   function cabecalhoEmpresa() {
-    return '<div class="empresa"><div class="nome-empresa">DMT-soluções Lda.</div><div class="sub">Gestão</div></div>';
+    return '<div class="empresa"><div class="nome-empresa">DMT-Soluções Lda.</div><div class="sub">Gestão</div></div>';
   }
 
   function mostrarEntrada() {
@@ -324,7 +336,7 @@
     app.innerHTML = '<div class="entrada cartao">' + cabecalhoEmpresa() +
       '<p>Olá, ' + esc(estado.utilizador.nome.split(' ')[0]) + '. Escolhe o negócio:</p><div class="negocios">' +
       (lista.indexOf('ENG') >= 0 ? '<button class="negocio" data-negocio="ENG">' + logoSvg(56, 'cinza') + '<span><b>Engomadoria</b><span class="suave">Fastwash · clientes, packs e entregas</span></span></button>' : '') +
-      (lista.indexOf('PA') >= 0 ? '<button class="negocio" data-negocio="PA"><span class="icone-pa">OP</span><span><b>Pequeno-almoço</b><span class="suave">O Paço · reservas e faturação</span></span></button>' : '') +
+      (lista.indexOf('PA') >= 0 ? '<button class="negocio" data-negocio="PA">' + logoPaco(56) + '<span><b>Pequeno-almoço</b><span class="suave">O Paço · reservas e faturação</span></span></button>' : '') +
       '</div><p style="margin-top:16px"><button class="btn sec" id="sairEscolha">Sair</button></p></div>';
     $$('[data-negocio]').forEach(function (b) { b.onclick = function () { entrarNegocio(b.getAttribute('data-negocio')); }; });
     $('#sairEscolha').onclick = sairDaApp;
@@ -344,14 +356,14 @@
     var pa = estado.negocio === 'PA';
     var nav = pa ? [['paPainel', 'Painel'], ['paReservas', 'Reservas']] : [['inicio', 'Início']];
     if (eAdmin()) nav = nav.concat(pa ? [['paFaturacao', 'Faturação'], ['paDefinicoes', 'Definições']] : [['relatorios', 'Relatórios'], ['definicoes', 'Definições']]);
-    var marca = pa ? '<span class="icone-pa" style="width:38px;height:38px;font-size:14px;background:#7a6646">OP</span><span>Pequeno-almoço · O Paço</span>'
+    var marca = pa ? logoPaco(40) + '<span>Pequeno-almoço · O Paço</span>'
       : logoSvg(40, 'branco') + '<span>Engomadoria</span>';
     app.innerHTML =
       '<header' + (pa ? ' class="pa"' : '') + '><span class="marca">' + marca + '</span><nav>' +
       nav.map(function (n) { return '<button data-ir="' + n[0] + '" class="' + (estado.ecra === n[0] ? 'ativo' : '') + '">' + n[1] + '</button>'; }).join('') +
       (meusNegocios().length > 1 ? '<button id="mudarNegocio">Mudar de negócio</button>' : '') +
       '<button id="meuPin">O meu PIN</button><button id="sair">Sair</button></nav>' +
-      '<span class="quem">' + esc(u.nome) + ' · ' + (u.nivel === 'ADMIN' ? 'Administrador' : 'Operador') + ' · DMT-soluções Lda.</span></header>' +
+      '<span class="quem">' + esc(u.nome) + ' · ' + (u.nivel === 'ADMIN' ? 'Administrador' : 'Operador') + ' · DMT-Soluções Lda.</span></header>' +
       '<main>' + conteudo + '</main>';
     $$('[data-ir]').forEach(function (b) { b.onclick = function () { irPara(b.getAttribute('data-ir')); }; });
     $('#sair').onclick = sairDaApp;
