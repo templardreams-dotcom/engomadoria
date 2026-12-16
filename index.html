@@ -4,7 +4,7 @@
 <base target="_top">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fastwash Engomadoria — Gestão</title>
+<title>DMT-soluções Lda. — Gestão</title>
 <link rel="icon" href="https://templardreams-dotcom.github.io/engomadoria/favicon.ico?v=2" sizes="any">
 <link rel="icon" type="image/png" sizes="16x16" href="https://templardreams-dotcom.github.io/engomadoria/favicon-16.png?v=2">
 <link rel="icon" type="image/png" sizes="32x32" href="https://templardreams-dotcom.github.io/engomadoria/favicon-32.png?v=2">
@@ -12,8 +12,8 @@
 <link rel="apple-touch-icon" sizes="180x180" href="https://templardreams-dotcom.github.io/engomadoria/apple-touch-icon.png?v=2">
 <link rel="manifest" href="https://templardreams-dotcom.github.io/engomadoria/manifest.webmanifest?v=2">
 <meta name="theme-color" content="#2c3136">
-<meta name="apple-mobile-web-app-title" content="Engomadoria">
-<meta name="application-name" content="Engomadoria">
+<meta name="apple-mobile-web-app-title" content="Gestão DMT">
+<meta name="application-name" content="Gestão DMT">
 <style>
   :root {
     --fundo: #f3f3f1; --papel: #ffffff; --tinta: #1f2326; --suave: #6b7177; --linha: #dcdcd8;
@@ -106,6 +106,32 @@
   .carregar { opacity: .6; pointer-events: none; }
   #talao { display: none; }
 
+  /* Plataforma DMT-soluções: entrada e escolha de negócio */
+  .empresa { text-align: center; margin-bottom: 14px; }
+  .empresa .nome-empresa { font-size: 26px; font-weight: 700; color: var(--marca); letter-spacing: .3px; }
+  .empresa .sub { color: var(--suave); font-size: 15px; }
+  .negocios { display: grid; gap: 14px; }
+  .negocio { display: flex; align-items: center; gap: 16px; padding: 18px; border: 2px solid var(--linha); border-radius: 12px; background: #fff; cursor: pointer; text-align: left; font: inherit; }
+  .negocio:hover { border-color: var(--acao); background: #f4f8fb; }
+  .negocio b { display: block; font-size: 20px; }
+  .icone-pa { width: 56px; height: 56px; border-radius: 50%; background: #6b5a3e; color: #fff; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 18px; flex: none; }
+
+  /* Pequeno-almoço */
+  header.pa { background: #4a3f2c; }
+  .contador { font-size: 52px; font-weight: 700; line-height: 1; }
+  .contador-sub { color: var(--suave); font-size: 15px; margin-top: 6px; }
+  .horas-pa { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0 14px; }
+  .hora-pa { border: 1px solid var(--linha); border-radius: 8px; padding: 8px; text-align: center; background: #fafaf8; }
+  .hora-pa b { display: block; font-size: 22px; }
+  .alergia { background: #fde7e5; color: var(--erro); font-weight: 600; padding: 2px 6px; border-radius: 6px; display: inline-block; }
+  .faixa { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-weight: 600; }
+  .faixa.ok { background: #e3f2e8; color: var(--ok); }
+  .faixa.aviso { background: #fff1db; color: var(--aviso); }
+  .faixa.neutra { background: #eceeef; color: var(--suave); }
+  .periodos { display: flex; gap: 6px; flex-wrap: wrap; }
+  .periodos .btn.sel { background: var(--acao); color: #fff; }
+  .link-quarto { font-family: Consolas, monospace; font-size: 13px; word-break: break-all; }
+
   /* Talão para impressora térmica de 80 mm */
   @media print {
     @page { margin: 0; }
@@ -130,7 +156,8 @@
 (function () {
   'use strict';
 
-  var estado = { token: null, utilizador: null, ecra: 'inicio', inicio: null, cliente: null };
+  var estado = { token: null, utilizador: null, ecra: 'inicio', inicio: null, cliente: null, negocio: null, temporizador: null };
+  var NOMES_NEGOCIO = { ENG: 'Engomadoria', PA: 'Pequeno-almoço — O Paço' };
   var app = document.getElementById('app');
   var modais = document.getElementById('modais');
 
@@ -152,9 +179,18 @@
   var memoria = {
     ler: function () { try { return sessionStorage.getItem('sessao'); } catch (e) { return null; } },
     gravar: function (v) { try { sessionStorage.setItem('sessao', v); } catch (e) {} },
-    apagar: function () { try { memoria.apagar(); } catch (e) {} }
+    apagar: function () { try { sessionStorage.removeItem('sessao'); sessionStorage.removeItem('negocio'); } catch (e) {} },
+    lerNegocio: function () { try { return sessionStorage.getItem('negocio'); } catch (e) { return null; } },
+    gravarNegocio: function (v) { try { sessionStorage.setItem('negocio', v); } catch (e) {} }
   };
   function eAdmin() { return estado.utilizador && estado.utilizador.nivel === 'ADMIN'; }
+  /** Negócios do utilizador (sessões antigas não trazem a lista: administradores têm os dois). */
+  function meusNegocios() {
+    var u = estado.utilizador || {};
+    if (u.negocios && u.negocios.length) return u.negocios;
+    return u.nivel === 'ADMIN' ? ['ENG', 'PA'] : ['ENG'];
+  }
+  function pararTemporizador() { if (estado.temporizador) { clearInterval(estado.temporizador); estado.temporizador = null; } }
 
   function mensagem(texto, erro) {
     var m = document.createElement('div');
@@ -236,8 +272,13 @@
   }
 
   // ------------------------------------------------------------------ entrada
+  function cabecalhoEmpresa() {
+    return '<div class="empresa"><div class="nome-empresa">DMT-soluções Lda.</div><div class="sub">Gestão</div></div>';
+  }
+
   function mostrarEntrada() {
-    app.innerHTML = '<div class="entrada cartao"><div class="logo-entrada">' + logoSvg(130, 'cinza') + '<div class="logo-nome">Engomadoria</div>' + ferroImg(70, 'cinza') + '</div><p class="suave">Quem és?</p><div class="nomes" id="nomes">A carregar…</div></div>';
+    pararTemporizador();
+    app.innerHTML = '<div class="entrada cartao">' + cabecalhoEmpresa() + '<p class="suave">Quem és?</p><div class="nomes" id="nomes">A carregar…</div></div>';
     servidor('listarNomesEntrada', []).then(function (nomes) {
       $('#nomes').innerHTML = nomes.map(function (n) {
         return '<button class="btn sec grande" data-id="' + esc(n.id) + '">' + esc(n.nome) + '</button>';
@@ -258,7 +299,7 @@
       servidor('entrar', [id, pin.value]).then(function (r) {
         estado.token = r.token; estado.utilizador = r.utilizador;
         memoria.gravar(JSON.stringify(r));
-        irPara('inicio');
+        escolherNegocio();
       }).catch(function (e) { mensagem(String(e.message || e).replace(/^Error:\s*/, ''), true); pin.value = ''; pin.focus(); });
     }
     $('#entrar').onclick = tentar;
@@ -267,30 +308,64 @@
   }
 
   function sairDaApp() {
+    pararTemporizador();
     servidor('sair', [estado.token]).catch(function () {});
     memoria.apagar();
-    estado.token = null; estado.utilizador = null;
+    estado.token = null; estado.utilizador = null; estado.negocio = null; estado.inicio = null;
     mostrarEntrada();
+  }
+
+  // ------------------------------------------------------------------ escolha de negócio
+  /** Depois do PIN: quem só tem um negócio entra direto; quem tem dois escolhe. */
+  function escolherNegocio() {
+    pararTemporizador();
+    var lista = meusNegocios();
+    if (lista.length === 1) return entrarNegocio(lista[0]);
+    app.innerHTML = '<div class="entrada cartao">' + cabecalhoEmpresa() +
+      '<p>Olá, ' + esc(estado.utilizador.nome.split(' ')[0]) + '. Escolhe o negócio:</p><div class="negocios">' +
+      (lista.indexOf('ENG') >= 0 ? '<button class="negocio" data-negocio="ENG">' + logoSvg(56, 'cinza') + '<span><b>Engomadoria</b><span class="suave">Fastwash · clientes, packs e entregas</span></span></button>' : '') +
+      (lista.indexOf('PA') >= 0 ? '<button class="negocio" data-negocio="PA"><span class="icone-pa">OP</span><span><b>Pequeno-almoço</b><span class="suave">O Paço · reservas e faturação</span></span></button>' : '') +
+      '</div><p style="margin-top:16px"><button class="btn sec" id="sairEscolha">Sair</button></p></div>';
+    $$('[data-negocio]').forEach(function (b) { b.onclick = function () { entrarNegocio(b.getAttribute('data-negocio')); }; });
+    $('#sairEscolha').onclick = sairDaApp;
+  }
+
+  function entrarNegocio(neg) {
+    if (meusNegocios().indexOf(neg) < 0) return escolherNegocio();
+    estado.negocio = neg;
+    estado.inicio = null;
+    memoria.gravarNegocio(neg);
+    irPara(neg === 'PA' ? 'paPainel' : 'inicio');
   }
 
   // ------------------------------------------------------------------ estrutura
   function moldura(conteudo) {
     var u = estado.utilizador;
-    var nav = [['inicio', 'Início']];
-    if (eAdmin()) nav.push(['relatorios', 'Relatórios'], ['definicoes', 'Definições']);
+    var pa = estado.negocio === 'PA';
+    var nav = pa ? [['paPainel', 'Painel'], ['paReservas', 'Reservas']] : [['inicio', 'Início']];
+    if (eAdmin()) nav = nav.concat(pa ? [['paFaturacao', 'Faturação'], ['paDefinicoes', 'Definições']] : [['relatorios', 'Relatórios'], ['definicoes', 'Definições']]);
+    var marca = pa ? '<span class="icone-pa" style="width:38px;height:38px;font-size:14px;background:#7a6646">OP</span><span>Pequeno-almoço · O Paço</span>'
+      : logoSvg(40, 'branco') + '<span>Engomadoria</span>';
     app.innerHTML =
-      '<header><span class="marca">' + logoSvg(40, 'branco') + '<span>Engomadoria</span></span><nav>' +
+      '<header' + (pa ? ' class="pa"' : '') + '><span class="marca">' + marca + '</span><nav>' +
       nav.map(function (n) { return '<button data-ir="' + n[0] + '" class="' + (estado.ecra === n[0] ? 'ativo' : '') + '">' + n[1] + '</button>'; }).join('') +
+      (meusNegocios().length > 1 ? '<button id="mudarNegocio">Mudar de negócio</button>' : '') +
       '<button id="meuPin">O meu PIN</button><button id="sair">Sair</button></nav>' +
-      '<span class="quem">' + esc(u.nome) + ' · ' + (u.nivel === 'ADMIN' ? 'Administrador' : 'Operador') + '</span></header>' +
+      '<span class="quem">' + esc(u.nome) + ' · ' + (u.nivel === 'ADMIN' ? 'Administrador' : 'Operador') + ' · DMT-soluções Lda.</span></header>' +
       '<main>' + conteudo + '</main>';
     $$('[data-ir]').forEach(function (b) { b.onclick = function () { irPara(b.getAttribute('data-ir')); }; });
     $('#sair').onclick = sairDaApp;
     $('#meuPin').onclick = modalMeuPin;
+    if ($('#mudarNegocio')) $('#mudarNegocio').onclick = escolherNegocio;
   }
 
   function irPara(ecra, dados) {
+    pararTemporizador();
     estado.ecra = ecra;
+    if (ecra === 'paPainel') return ecraPaPainel(dados);
+    if (ecra === 'paReservas') return ecraPaReservas();
+    if (ecra === 'paFaturacao') return ecraPaFaturacao();
+    if (ecra === 'paDefinicoes') return ecraPaDefinicoes();
     if (ecra === 'inicio') return ecraInicio();
     if (ecra === 'cliente') return ecraCliente(dados);
     if (ecra === 'relatorios') return ecraRelatorios();
@@ -1002,8 +1077,7 @@
         '<div class="cartao"><h2>Clientes</h2><p class="suave">Procura o cliente e clica em Apagar. A ficha e o saldo são apagados. ' +
         'As vendas e entregas já feitas continuam nos relatórios.</p>' +
         '<input type="text" id="dProcura" placeholder="Procurar cliente por nome, NIF ou telemóvel"><div id="dClientes" style="margin-top:10px"></div></div>' +
-        '<div class="cartao"><h2>Utilizadores</h2><table><tr><th>Nome</th><th>Nível</th><th>Ativo</th><th></th></tr>' +
-        d.utilizadores.map(function (u) { return linhaUtilizador(u); }).join('') + linhaUtilizador({}) + '</table></div>'
+        cartaoUtilizadores(d.utilizadores)
       );
       $('#dAlertas').value = c.alertasAtivos === 'SIM' ? 'SIM' : 'NAO';
       $('#gesFinalizar').value = c.gesFinalizar === 'SIM' ? 'SIM' : 'NAO';
@@ -1072,24 +1146,36 @@
             .then(function () { estado.inicio = null; mensagem('Pack gravado.'); ecraDefinicoes(); }).catch(function () {});
         };
       });
-      $$('[data-gravar-ut]').forEach(function (b) {
-        b.onclick = function () {
-          var tr = b.closest('tr');
-          api('guardarUtilizador', { id: b.getAttribute('data-gravar-ut'), nome: $('.uNome', tr).value, nivel: $('.uNivel', tr).value, ativo: $('.uAtivo', tr).checked })
-            .then(function (r) {
-              if (r.pinNovo) mostrarPin($('.uNome', tr).value, r.pinNovo); else mensagem('Utilizador gravado.');
-              ecraDefinicoes();
-            }).catch(function () {});
-        };
-      });
-      $$('[data-pin-ut]').forEach(function (b) {
-        b.onclick = function () {
-          var nome = $('.uNome', b.closest('tr')).value;
-          if (!confirm('Gerar um PIN novo para ' + nome + '? O PIN antigo deixa de funcionar.')) return;
-          api('redefinirPin', { id: b.getAttribute('data-pin-ut') }).then(function (r) { mostrarPin(nome, r.pinNovo); }).catch(function () {});
-        };
-      });
+      ligarUtilizadores(function () { ecraDefinicoes(); });
     }).catch(function () {});
+  }
+
+  // Utilizadores: comum aos dois negócios (aparece nas Definições de cada um).
+  function cartaoUtilizadores(lista) {
+    return '<div class="cartao"><h2>Utilizadores</h2><p class="suave">Os mesmos nomes e PINs servem para os dois negócios. ' +
+      'Em "Negócios" escolhe a que áreas cada pessoa tem acesso.</p><div style="overflow-x:auto"><table><tr><th>Nome</th><th>Nível</th><th>Negócios</th><th>Ativo</th><th></th></tr>' +
+      lista.map(function (u) { return linhaUtilizador(u); }).join('') + linhaUtilizador({}) + '</table></div></div>';
+  }
+
+  function ligarUtilizadores(recarregar) {
+    $$('[data-gravar-ut]').forEach(function (b) {
+      b.onclick = function () {
+        var tr = b.closest('tr');
+        var negocios = $$('.uNeg', tr).filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+        api('guardarUtilizador', { id: b.getAttribute('data-gravar-ut'), nome: $('.uNome', tr).value, nivel: $('.uNivel', tr).value, ativo: $('.uAtivo', tr).checked, negocios: negocios })
+          .then(function (r) {
+            if (r.pinNovo) mostrarPin($('.uNome', tr).value, r.pinNovo); else mensagem('Utilizador gravado. As alterações contam na próxima entrada dessa pessoa.');
+            recarregar();
+          }).catch(function () {});
+      };
+    });
+    $$('[data-pin-ut]').forEach(function (b) {
+      b.onclick = function () {
+        var nome = $('.uNome', b.closest('tr')).value;
+        if (!confirm('Gerar um PIN novo para ' + nome + '? O PIN antigo deixa de funcionar.')) return;
+        api('redefinirPin', { id: b.getAttribute('data-pin-ut') }).then(function (r) { mostrarPin(nome, r.pinNovo); }).catch(function () {});
+      };
+    });
   }
 
   // Abre o PDF (talão ou A4) gerado pelo GESFaturação numa janela nova.
@@ -1179,6 +1265,10 @@
     var novo = !u.id;
     return '<tr><td><input type="text" class="uNome" value="' + esc(u.nome) + '" placeholder="' + (novo ? 'Novo utilizador' : '') + '"></td>' +
       '<td><select class="uNivel"><option value="OPERADOR"' + (u.nivel === 'OPERADOR' ? ' selected' : '') + '>Operador</option><option value="ADMIN"' + (u.nivel === 'ADMIN' ? ' selected' : '') + '>Administrador</option></select></td>' +
+      '<td style="white-space:nowrap">' + ['ENG', 'PA'].map(function (n) {
+        var marcado = novo ? n === (estado.negocio || 'ENG') : (u.negocios || []).indexOf(n) >= 0;
+        return '<label class="opcao" style="margin:2px 0"><input type="checkbox" class="uNeg" value="' + n + '"' + (marcado ? ' checked' : '') + '> ' + (n === 'ENG' ? 'Engomadoria' : 'Pequeno-almoço') + '</label>';
+      }).join('') + '</td>' +
       '<td><input type="checkbox" class="uAtivo"' + (novo || u.ativo === 'SIM' ? ' checked' : '') + '></td>' +
       '<td class="linha"><button class="btn peq" data-gravar-ut="' + esc(u.id || '') + '">' + (novo ? 'Acrescentar' : 'Gravar') + '</button>' +
       (novo ? '' : '<button class="btn sec peq" data-pin-ut="' + esc(u.id) + '">Novo PIN</button>') + '</td></tr>';
@@ -1190,10 +1280,417 @@
       '<div class="rodape"><button class="btn" data-fechar>Fechar</button></div>');
   }
 
+  // ================================================================== PEQUENO-ALMOÇO (O Paço)
+  var ESTADOS_PA = {
+    PENDENTE: ['A pagar', 'e-aviso'], CONFIRMADA: ['Confirmada', 'e-ok'], EXPIRADA: ['Expirada', 'e-neutra'], SUBSTITUIDA: ['Substituída', 'e-neutra'],
+    RECUSADA: ['Pagamento recusado', 'e-neutra'], FALHOU: ['Pagamento falhou', 'e-erro'], CANCELADA: ['Cancelada', 'e-erro'], DUPLICADA: ['Paga em duplicado', 'e-erro']
+  };
+  var FATURAS_PA = { EMITIDA: ['Emitida', 'e-ok'], RASCUNHO: ['Rascunho', 'e-aviso'], PENDENTE: ['Por emitir', 'e-aviso'], ERRO: ['Erro', 'e-erro'], SIMULADA: ['Teste', 'e-neutra'] };
+  function etiquetaPa(mapa, v) { var e = mapa[v]; return e ? '<span class="etiqueta ' + e[1] + '">' + e[0] + '</span>' : (v ? '<span class="etiqueta e-neutra">' + esc(v) + '</span>' : ''); }
+  function horaPa(h) { var p = String(h).split(':'); return Number(p[0]) + 'h' + p[1]; }
+  function metodoPa(m) { return m === 'MBWAY' ? 'MB WAY' : m === 'CARTAO' ? 'Cartão' : ''; }
+  function pessoasPa(r) {
+    return r.adultos + ' ad.' + (r.criancas610 ? ' + ' + r.criancas610 + ' cr. 6–10' : '') + (r.criancas05 ? ' + ' + r.criancas05 + ' cr. até 5' : '');
+  }
+  function hojeLisboa() {
+    var p = {}; new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Lisbon', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+    return p.year + '-' + p.month + '-' + p.day;
+  }
+  var DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+  function diaSemana(iso) { var p = iso.split('-'); return DIAS_SEMANA[new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay()]; }
+
+  // ------------------------------------------------------------------ painel
+  function ecraPaPainel(dia) {
+    estado.paDia = dia || estado.paDia || null;
+    moldura('<div id="paPainel"><p class="vazio">A carregar…</p></div>');
+    carregarPaPainel(true);
+    // Atualiza sozinho a cada minuto, enquanto este ecrã estiver aberto.
+    estado.temporizador = setInterval(function () { if (estado.ecra === 'paPainel' && !modais.innerHTML) carregarPaPainel(false); }, 60000);
+  }
+
+  function carregarPaPainel(comAviso) {
+    // Atualização automática: sem o ecrã "a carregar" nem mensagens de erro a cada minuto.
+    var pedido = comAviso ? api('paPainel', { data: estado.paDia }) : servidor('chamar', [estado.token, 'paPainel', { data: estado.paDia }]);
+    pedido.then(desenharPaPainel).catch(function (e) {
+      if (!comAviso && String(e && e.message || e).indexOf('SESSAO_EXPIRADA') >= 0) { pararTemporizador(); memoria.apagar(); mostrarEntrada(); }
+    });
+  }
+
+  function desenharPaPainel(r) {
+    if (!$('#paPainel')) return;
+    estado.paDia = r.dia;
+    var faixa;
+    if (!r.ativo) faixa = '<div class="faixa neutra">Serviço desligado. Os hóspedes ainda não conseguem reservar' + (eAdmin() ? ' (ligar em Definições).' : '.') + '</div>';
+    else if (r.aberto) faixa = '<div class="faixa ok">Reservas abertas até às 23h59, para amanhã (' + diaSemana(r.amanha) + ', ' + data(r.amanha) + ').</div>';
+    else if (r.motivo === 'SEM_SERVICO') faixa = '<div class="faixa neutra">Amanhã (' + data(r.amanha) + ') está marcado como dia sem serviço.</div>';
+    else faixa = '<div class="faixa neutra">Reservas fechadas. Abrem às ' + horaPa(r.abre) + '.</div>';
+    if (r.modo === 'SIMULADO') faixa += '<div class="faixa aviso">Modo de teste: os pagamentos são simulados e não se emitem faturas.</div>';
+    var av = r.avisos, avisos = [];
+    if (av.faturasPorEmitir) avisos.push(av.faturasPorEmitir + ' fatura(s) por emitir');
+    if (av.emailsPorEnviar) avisos.push(av.emailsPorEnviar + ' email(s) por enviar');
+    if (av.duplicadas) avisos.push(av.duplicadas + ' pagamento(s) em duplicado para devolver');
+    if (avisos.length) faixa += '<div class="faixa aviso">Atenção: ' + avisos.join(' · ') + '. Ver em Reservas.</div>';
+    var c = r.contAmanha, h = r.contHoje, cd = r.contDia;
+    var pl = function (n, um, varios) { return n + ' ' + (n === 1 ? um : varios); };
+    var detalhe = function (x) { return pl(x.adultos, 'adulto', 'adultos') + ' · ' + pl(x.criancas610, 'criança', 'crianças') + ' 6–10 · ' + pl(x.criancas05, 'criança', 'crianças') + ' até 5'; };
+    var titDia = r.dia === r.amanha ? 'Amanhã, ' : r.dia === r.hoje ? 'Hoje, ' : '';
+    $('#paPainel').innerHTML = faixa +
+      '<div class="grelha">' +
+      '<div class="cartao"><span class="suave">Reservas para amanhã (' + data(r.amanha) + ')</span><div class="contador">' + c.reservas + '</div>' +
+        '<div class="contador-sub"><b>' + c.pessoas + ' pessoas</b><br>' + detalhe(c) + '</div></div>' +
+      '<div class="cartao"><span class="suave">A pagar neste momento</span><div class="contador">' + r.pendentes.length + '</div>' +
+        '<div class="contador-sub">' + (r.pendentes.length ? r.pendentes.map(function (p) { return esc(p.quarto) + ' · ' + euros(p.total) + ' · ' + metodoPa(p.metodo); }).join('<br>') : 'Nenhum pagamento em curso.') + '</div></div>' +
+      '<div class="cartao"><span class="suave">Hoje (' + data(r.hoje) + ')</span><div class="contador">' + h.reservas + '</div>' +
+        '<div class="contador-sub"><b>' + h.pessoas + ' pessoas</b><br>' + detalhe(h) + '</div></div>' +
+      '</div>' +
+      '<p class="suave" style="margin-top:-8px">Atualizado às ' + esc(String(r.agora).slice(11, 16)) + '. Atualiza sozinho a cada minuto. <button class="btn sec peq" id="paAtualizar">Atualizar agora</button></p>' +
+      '<div class="cartao"><div class="linha"><h2 style="margin:0 auto 0 0">Lista de preparação — ' + titDia + diaSemana(r.dia) + ', ' + data(r.dia) + '</h2>' +
+        '<input type="date" id="paDia" value="' + r.dia + '" style="width:auto"><button class="btn sec" id="paAmanha">Amanhã</button><button class="btn sec" id="paHoje">Hoje</button>' +
+        '<button class="btn" id="paImprimir">Imprimir</button></div>' +
+        '<p><b>' + cd.reservas + ' reservas · ' + cd.pessoas + ' pessoas</b> <span class="suave">(' + detalhe(cd) + ')</span></p>' +
+        '<div class="horas-pa">' + r.porHora.map(function (x) { return '<div class="hora-pa"><span class="suave">' + horaPa(x.hora) + '</span><b>' + x.pessoas + '</b><span class="suave">' + x.reservas + ' reserva(s)</span></div>'; }).join('') + '</div>' +
+        (r.lista.length ? '<div style="overflow-x:auto"><table><tr><th>Hora</th><th>Quarto</th><th>Nome</th><th class="num">Adultos</th><th class="num">Cr. 6–10</th><th class="num">Cr. até 5</th><th>Alergias / restrições</th><th>Servida</th></tr>' +
+          r.lista.map(function (x) {
+            return '<tr><td><b>' + horaPa(x.hora) + '</b></td><td>' + esc(x.quartoNome) + '</td><td class="clicavel" data-pa-res="' + esc(x.id) + '" style="cursor:pointer;text-decoration:underline">' + esc(x.nome) + '</td>' +
+              '<td class="num">' + x.adultos + '</td><td class="num">' + x.criancas610 + '</td><td class="num">' + x.criancas05 + '</td>' +
+              '<td>' + (x.alergias ? '<span class="alergia">' + esc(x.alergias) + '</span>' : '<span class="suave">—</span>') + '</td>' +
+              '<td><input type="checkbox" data-servida="' + esc(x.id) + '"' + (x.servida === 'SIM' ? ' checked' : '') + '></td></tr>';
+          }).join('') + '</table></div>' : '<p class="vazio">Sem reservas confirmadas para este dia.</p>') + '</div>';
+    estado.paListaAtual = r;
+    $('#paAtualizar').onclick = function () { carregarPaPainel(true); };
+    $('#paDia').onchange = function () { if ($('#paDia').value) { estado.paDia = $('#paDia').value; carregarPaPainel(true); } };
+    $('#paAmanha').onclick = function () { estado.paDia = r.amanha; carregarPaPainel(true); };
+    $('#paHoje').onclick = function () { estado.paDia = r.hoje; carregarPaPainel(true); };
+    $('#paImprimir').onclick = function () { imprimirListaPa(r); };
+    $$('[data-servida]').forEach(function (cx) {
+      cx.onchange = function () { api('paMarcarServida', { id: cx.getAttribute('data-servida'), servida: cx.checked }).then(function () { mensagem(cx.checked ? 'Marcada como servida.' : 'Desmarcada.'); }).catch(function () { cx.checked = !cx.checked; }); };
+    });
+    $$('[data-pa-res]').forEach(function (td) {
+      td.onclick = function () { var x = r.lista.filter(function (y) { return y.id === td.getAttribute('data-pa-res'); })[0]; if (x) modalReservaPa(x, function () { carregarPaPainel(true); }); };
+    });
+  }
+
+  function imprimirListaPa(r) {
+    var j = window.open('', '_blank');
+    if (!j) { mensagem('O browser bloqueou a janela de impressão.', true); return; }
+    var cd = r.contDia;
+    j.document.write('<!DOCTYPE html><html lang="pt-PT"><head><meta charset="utf-8"><title>Pequeno-almoço ' + data(r.dia) + '</title><style>' +
+      'body{font:13px/1.4 Arial,sans-serif;margin:14mm;color:#000}h1{font-size:20px;margin:0 0 4px}table{width:100%;border-collapse:collapse;margin-top:10px}' +
+      'th,td{border:1px solid #999;padding:5px 6px;text-align:left;vertical-align:top}th{background:#eee}.n{text-align:right}.al{font-weight:700}' +
+      '.horas span{display:inline-block;border:1px solid #999;padding:4px 8px;margin:4px 4px 0 0}@page{size:A4;margin:0}</style></head><bo' + 'dy>' + // partido de propósito: o construtor do simulador procura a etiqueta de abertura do body
+      '<h1>Pequeno-almoço — ' + diaSemana(r.dia) + ', ' + data(r.dia) + '</h1><div>O Paço - Exclusive Accommodation · self-service no telheiro junto à piscina</div>' +
+      '<p><b>' + cd.reservas + ' reservas · ' + cd.pessoas + ' pessoas</b> (' + cd.adultos + ' adultos, ' + cd.criancas610 + ' crianças 6–10, ' + cd.criancas05 + ' crianças até 5)</p>' +
+      '<div class="horas">' + r.porHora.map(function (x) { return '<span>' + horaPa(x.hora) + ': <b>' + x.pessoas + '</b> pessoas</span>'; }).join('') + '</div>' +
+      '<table><tr><th>Hora</th><th>Quarto</th><th>Nome</th><th class="n">Adultos</th><th class="n">Cr. 6–10</th><th class="n">Cr. até 5</th><th>Alergias / restrições</th><th>Servida</th></tr>' +
+      (r.lista.length ? r.lista.map(function (x) {
+        return '<tr><td>' + horaPa(x.hora) + '</td><td>' + esc(x.quartoNome) + '</td><td>' + esc(x.nome) + '</td><td class="n">' + x.adultos + '</td><td class="n">' + x.criancas610 +
+          '</td><td class="n">' + x.criancas05 + '</td><td class="al">' + esc(x.alergias || '') + '</td><td></td></tr>';
+      }).join('') : '<tr><td colspan="8">Sem reservas.</td></tr>') +
+      '</table><p style="color:#555">Impresso a ' + esc(String(r.agora).slice(8, 10) + '/' + String(r.agora).slice(5, 7) + ' às ' + String(r.agora).slice(11, 16)) + '.</p></body></html>');
+    j.document.close();
+    j.focus();
+    setTimeout(function () { j.print(); }, 300);
+  }
+
+  // ------------------------------------------------------------------ detalhe de uma reserva
+  function modalReservaPa(x, depois) {
+    var linha = function (t, v) { return '<div><span>' + t + '</span><b style="text-align:right">' + v + '</b></div>'; };
+    abrirModal('<h2>Reserva ' + esc(x.id) + '</h2>' + etiquetaPa(ESTADOS_PA, x.estado) + ' ' + etiquetaPa(FATURAS_PA, x.estadoFatura) + (x.servida === 'SIM' ? ' <span class="etiqueta e-ok">Servida</span>' : '') +
+      '<div class="resumo">' +
+      linha('Pequeno-almoço', diaSemana(x.dataPA) + ', ' + data(x.dataPA) + ' às ' + horaPa(x.hora)) +
+      linha('Quarto', esc(x.quartoNome)) + linha('Nome', esc(x.nome)) + linha('Email', esc(x.email)) +
+      (x.telemovel ? linha('Telemóvel (MB WAY)', esc(x.telemovel)) : '') +
+      linha('Pessoas', pessoasPa(x)) + linha('Total', euros(x.total) + ' · ' + metodoPa(x.metodo)) +
+      linha('Alergias', x.alergias ? '<span class="alergia">' + esc(x.alergias) + '</span>' : (x.alergiasApagadas ? 'apagadas (RGPD)' : '—')) +
+      linha('Fatura', x.faturaNif ? esc(x.faturaNome) + ' · NIF ' + esc(x.faturaNif) : 'Consumidor final') +
+      (x.numFatura ? linha('N.º fatura', esc(x.numFatura)) : '') +
+      linha('Pedido feito', dataHora(x.criadaEm)) + (x.pagoEm ? linha('Pago', dataHora(x.pagoEm)) : '') +
+      linha('Email de confirmação', x.emailConfirmacao ? dataHora(x.emailConfirmacao) : 'não enviado') +
+      (x.canceladaPor ? linha('Cancelada por', esc(x.canceladaPor) + ' — ' + esc(x.motivoCancelamento)) : '') +
+      (x.modo === 'SIMULADO' ? linha('Modo', 'teste (pagamento simulado)') : '') +
+      '</div>' + (x.avisoFatura ? '<p class="etiqueta e-aviso" style="margin-top:10px">' + esc(x.avisoFatura) + '</p>' : '') +
+      '<div class="rodape">' +
+      (x.estado === 'CONFIRMADA' ? '<button class="btn sec" id="paReenviar">Reenviar email</button>' : '') +
+      (eAdmin() && x.estado === 'CONFIRMADA' && (x.estadoFatura === 'PENDENTE' || x.estadoFatura === 'ERRO') ? '<button class="btn sec" id="paFaturaAgora">Emitir fatura agora</button>' : '') +
+      (eAdmin() && ['CONFIRMADA', 'DUPLICADA', 'PENDENTE'].indexOf(x.estado) >= 0 ? '<button class="btn perigo" id="paCancelarRes">Cancelar reserva</button>' : '') +
+      '<button class="btn" data-fechar>Fechar</button></div>');
+    if ($('#paReenviar')) $('#paReenviar').onclick = function () {
+      api('paReenviarEmail', { id: x.id }).then(function (r) { mensagem('Email enviado para ' + r.para + '.'); fecharModal(); if (depois) depois(); }).catch(function () {});
+    };
+    if ($('#paFaturaAgora')) $('#paFaturaAgora').onclick = function () {
+      api('paTentarFatura', { id: x.id }).then(function (r) {
+        mensagem(r.estadoFatura === 'EMITIDA' || r.estadoFatura === 'RASCUNHO' ? 'Fatura ' + r.numFatura + ' criada.' : 'Ainda não foi possível: ' + (r.aviso || r.estadoFatura), r.estadoFatura !== 'EMITIDA' && r.estadoFatura !== 'RASCUNHO');
+        fecharModal(); if (depois) depois();
+      }).catch(function () {});
+    };
+    if ($('#paCancelarRes')) $('#paCancelarRes').onclick = function () {
+      abrirModal('<h2>Cancelar a reserva de ' + esc(x.nome) + '</h2><p>As reservas de pequeno-almoço não têm cancelamento nem devolução. Usa isto só em casos excecionais (por exemplo, erro da casa).</p>' +
+        '<label for="paMotivo">Motivo</label><input type="text" id="paMotivo">' +
+        '<div class="rodape"><button class="btn sec" data-fechar>Voltar</button><button class="btn perigo" id="paConfCancelar">Cancelar reserva</button></div>');
+      $('#paConfCancelar').onclick = function () {
+        api('paCancelar', { id: x.id, motivo: $('#paMotivo').value }).then(function (r) {
+          fecharModal();
+          if (r.aviso) abrirModal('<h2>Reserva cancelada</h2><p>' + esc(r.aviso) + '</p><div class="rodape"><button class="btn" data-fechar>Entendido</button></div>');
+          else mensagem('Reserva cancelada.');
+          if (depois) depois();
+        }).catch(function () {});
+      };
+    };
+  }
+
+  // ------------------------------------------------------------------ reservas
+  function ecraPaReservas() {
+    var f = estado.paFiltro || { de: '', ate: '', estado: '', termo: '' };
+    moldura('<div class="cartao"><h1>Reservas</h1><div class="grelha" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px">' +
+      '<div><label for="fDe">Pequeno-almoço de</label><input type="date" id="fDe" value="' + esc(f.de) + '"></div>' +
+      '<div><label for="fAte">até</label><input type="date" id="fAte" value="' + esc(f.ate) + '"></div>' +
+      '<div><label for="fEstado">Estado</label><select id="fEstado"><option value="">Todos</option><option value="PAGAS">Pagas</option>' +
+        Object.keys(ESTADOS_PA).map(function (k) { return '<option value="' + k + '">' + ESTADOS_PA[k][0] + '</option>'; }).join('') + '</select></div>' +
+      '<div><label for="fTermo">Procurar</label><input type="text" id="fTermo" value="' + esc(f.termo) + '" placeholder="Nome, email, quarto, fatura"></div></div>' +
+      '<p class="linha" style="margin-top:12px"><button class="btn" id="fAplicar">Procurar</button><button class="btn sec" id="fLimpar">Limpar</button></p></div>' +
+      '<div class="cartao" id="paLista"><p class="vazio">A carregar…</p></div>');
+    $('#fEstado').value = f.estado;
+    var aplicar = function () {
+      estado.paFiltro = { de: $('#fDe').value, ate: $('#fAte').value, estado: $('#fEstado').value, termo: $('#fTermo').value };
+      api('paReservas', estado.paFiltro).then(function (r) {
+        if (!$('#paLista')) return;
+        $('#paLista').innerHTML = '<p class="suave">' + r.total + ' reserva(s)' + (r.total > r.lista.length ? ', a mostrar as ' + r.lista.length + ' mais recentes' : '') + '.</p>' +
+          (r.lista.length ? '<div style="overflow-x:auto"><table><tr><th>Pedido</th><th>Pequeno-almoço</th><th>Quarto</th><th>Nome</th><th>Pessoas</th><th class="num">Total</th><th>Estado</th><th>Fatura</th></tr>' +
+            r.lista.map(function (x) {
+              return '<tr class="clicavel" data-pa-res="' + esc(x.id) + '"><td>' + dataHora(x.criadaEm) + '</td><td>' + data(x.dataPA) + ' · ' + horaPa(x.hora) + '</td><td>' + esc(x.quartoNome) +
+                '</td><td>' + esc(x.nome) + '<br><span class="suave">' + esc(x.email) + '</span></td><td>' + pessoasPa(x) + '</td><td class="num">' + euros(x.total) + '<br><span class="suave">' + metodoPa(x.metodo) + '</span></td><td>' +
+                etiquetaPa(ESTADOS_PA, x.estado) + (x.modo === 'SIMULADO' ? ' <span class="etiqueta e-neutra">teste</span>' : '') + '</td><td>' + etiquetaPa(FATURAS_PA, x.estadoFatura) + (x.numFatura ? '<br><span class="suave">' + esc(x.numFatura) + '</span>' : '') + '</td></tr>';
+            }).join('') + '</table></div>' : '<p class="vazio">Nenhuma reserva com estes filtros.</p>');
+        $$('[data-pa-res]', $('#paLista')).forEach(function (tr) {
+          tr.onclick = function () { var x = r.lista.filter(function (y) { return y.id === tr.getAttribute('data-pa-res'); })[0]; modalReservaPa(x, aplicar); };
+        });
+      }).catch(function () {});
+    };
+    $('#fAplicar').onclick = aplicar;
+    $('#fTermo').onkeydown = function (ev) { if (ev.key === 'Enter') aplicar(); };
+    $('#fLimpar').onclick = function () { estado.paFiltro = null; ecraPaReservas(); };
+    aplicar();
+  }
+
+  // ------------------------------------------------------------------ faturação (administrador)
+  function periodoPa(tipo) {
+    var h = hojeLisboa(), p = h.split('-');
+    if (tipo === 'dia') return { de: h, ate: h, agrupar: 'dia' };
+    if (tipo === 'ontem') { var o = somarDias(h, -1); return { de: o, ate: o, agrupar: 'dia' }; }
+    if (tipo === 'semana') {
+      var dSem = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])).getUTCDay();
+      var seg = somarDias(h, -((dSem + 6) % 7));
+      return { de: seg, ate: somarDias(seg, 6), agrupar: 'dia' };
+    }
+    if (tipo === 'mes') { var ult = new Date(Date.UTC(+p[0], +p[1], 0)).getUTCDate(); return { de: p[0] + '-' + p[1] + '-01', ate: p[0] + '-' + p[1] + '-' + ('0' + ult).slice(-2), agrupar: 'dia' }; }
+    if (tipo === 'mesAnterior') {
+      var d = new Date(Date.UTC(+p[0], +p[1] - 2, 1)); var a = d.getUTCFullYear(), m = ('0' + (d.getUTCMonth() + 1)).slice(-2);
+      var u2 = new Date(Date.UTC(a, d.getUTCMonth() + 1, 0)).getUTCDate();
+      return { de: a + '-' + m + '-01', ate: a + '-' + m + '-' + ('0' + u2).slice(-2), agrupar: 'dia' };
+    }
+    if (tipo === 'ano') return { de: p[0] + '-01-01', ate: p[0] + '-12-31', agrupar: 'mes' };
+    return null;
+  }
+
+  function ecraPaFaturacao(per) {
+    per = per || estado.paPeriodo || periodoPa('mes');
+    estado.paPeriodo = per;
+    var botoes = [['dia', 'Hoje'], ['ontem', 'Ontem'], ['semana', 'Esta semana'], ['mes', 'Este mês'], ['mesAnterior', 'Mês anterior'], ['ano', 'Este ano']];
+    moldura('<div class="cartao"><h1>Faturação do pequeno-almoço</h1><p class="suave">Pela data do pagamento. Valores com IVA incluído, salvo indicação.</p>' +
+      '<div class="periodos">' + botoes.map(function (b) { var x = periodoPa(b[0]); return '<button class="btn sec' + (x.de === per.de && x.ate === per.ate ? ' sel' : '') + '" data-per="' + b[0] + '">' + b[1] + '</button>'; }).join('') + '</div>' +
+      '<div class="linha" style="margin-top:10px"><label for="pDe" style="margin:0">De</label><input type="date" id="pDe" value="' + per.de + '" style="width:auto">' +
+      '<label for="pAte" style="margin:0">até</label><input type="date" id="pAte" value="' + per.ate + '" style="width:auto">' +
+      '<select id="pAgr" style="width:auto"><option value="dia">Por dia</option><option value="mes">Por mês</option></select><button class="btn" id="pVer">Ver</button></div></div>' +
+      '<div id="paFat"><p class="vazio">A carregar…</p></div>');
+    $('#pAgr').value = per.agrupar;
+    $$('[data-per]').forEach(function (b) { b.onclick = function () { ecraPaFaturacao(periodoPa(b.getAttribute('data-per'))); }; });
+    $('#pVer').onclick = function () { ecraPaFaturacao({ de: $('#pDe').value, ate: $('#pAte').value, agrupar: $('#pAgr').value }); };
+    api('paFaturacao', per).then(function (r) {
+      var cartaoNum = function (t, v, extra) { return '<div class="cartao"><span class="suave">' + t + '</span><div class="saldo-grande" style="font-size:30px">' + v + '</div>' + (extra ? '<span class="suave">' + extra + '</span>' : '') + '</div>'; };
+      var fat = r.faturas;
+      $('#paFat').innerHTML =
+        (r.simuladas ? '<div class="faixa aviso">Inclui ' + r.simuladas + ' reserva(s) de teste (pagamento simulado).</div>' : '') +
+        '<div class="grelha" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">' +
+        cartaoNum('Total faturado', euros(r.total), 'Sem IVA ' + euros(r.semIva) + ' · IVA ' + euros(r.iva)) +
+        cartaoNum('Reservas pagas', r.reservas, 'Valor médio ' + euros(r.medio)) +
+        cartaoNum('Pessoas', r.adultos + r.criancas610 + r.criancas05, r.adultos + ' adultos · ' + r.criancas610 + ' cr. 6–10 · ' + r.criancas05 + ' cr. até 5') +
+        cartaoNum('MB WAY', euros(r.porMetodo.MBWAY.valor), r.porMetodo.MBWAY.n + ' pagamento(s)') +
+        cartaoNum('Cartão', euros(r.porMetodo.CARTAO.valor), r.porMetodo.CARTAO.n + ' pagamento(s)') +
+        cartaoNum('Faturas', fat.EMITIDA + ' emitidas', (fat.PENDENTE + fat.ERRO ? '<span class="etiqueta e-aviso">' + (fat.PENDENTE + fat.ERRO) + ' por emitir ou com erro</span>' : 'Nenhuma por emitir') + (fat.RASCUNHO ? ' · ' + fat.RASCUNHO + ' em rascunho' : '')) +
+        '</div>' +
+        '<div class="cartao"><div class="linha"><h2 style="margin:0 auto 0 0">' + (r.agrupar === 'mes' ? 'Por mês' : 'Por dia') + '</h2><button class="btn sec peq" id="csvLinhas">Exportar para Excel</button></div>' +
+        (r.linhas.length ? '<div style="overflow-x:auto"><table><tr><th>' + (r.agrupar === 'mes' ? 'Mês' : 'Dia') + '</th><th class="num">Reservas</th><th class="num">Pessoas</th><th class="num">Sem IVA</th><th class="num">IVA</th><th class="num">Total</th></tr>' +
+          r.linhas.map(function (l) { return '<tr><td>' + (r.agrupar === 'mes' ? esc(l.periodo.slice(5, 7) + '/' + l.periodo.slice(0, 4)) : data(l.periodo)) + '</td><td class="num">' + l.reservas + '</td><td class="num">' + l.pessoas + '</td><td class="num">' + euros(l.semIva) + '</td><td class="num">' + euros(l.iva) + '</td><td class="num"><b>' + euros(l.total) + '</b></td></tr>'; }).join('') +
+          '<tr><th>Total</th><th class="num">' + r.reservas + '</th><th class="num">' + (r.adultos + r.criancas610 + r.criancas05) + '</th><th class="num">' + euros(r.semIva) + '</th><th class="num">' + euros(r.iva) + '</th><th class="num">' + euros(r.total) + '</th></tr></table></div>'
+          : '<p class="vazio">Sem pagamentos neste período.</p>') + '</div>' +
+        '<div class="cartao"><div class="linha"><h2 style="margin:0 auto 0 0">Faturas do período</h2><button class="btn sec peq" id="csvFaturas">Exportar para Excel</button></div>' +
+        (r.listaFaturas.length ? '<div style="overflow-x:auto"><table><tr><th>Data</th><th>N.º</th><th>Cliente</th><th>Quarto</th><th>Pagamento</th><th>Estado</th><th class="num">Total</th><th></th></tr>' +
+          r.listaFaturas.map(function (x) {
+            return '<tr><td>' + data(x.data) + '</td><td>' + esc(x.numero || '—') + '</td><td>' + esc(x.cliente) + '</td><td>' + esc(x.quarto) + '</td><td>' + metodoPa(x.metodo) + '</td><td>' +
+              etiquetaPa(FATURAS_PA, x.estado) + (x.aviso ? '<br><span class="suave">' + esc(x.aviso) + '</span>' : '') + '</td><td class="num">' + euros(x.total) + '</td><td>' +
+              (x.gesId && (x.estado === 'EMITIDA' || x.estado === 'RASCUNHO') ? '<button class="btn sec peq" data-ges-doc="' + esc(x.gesId) + '">PDF</button>' : '') + '</td></tr>';
+          }).join('') + '</table></div>' : '<p class="vazio">Sem faturas neste período.</p>') + '</div>' +
+        '<div class="cartao"><h2>Cancelamentos e duplicados</h2><p>Cancelamentos: <b>' + r.cancelamentos.n + '</b> (' + euros(r.cancelamentos.valor) + ') · Pagamentos em duplicado: <b>' + r.duplicadas.n + '</b> (' + euros(r.duplicadas.valor) + ')</p>' +
+        (r.cancelamentos.lista.length ? '<table><tr><th>Data</th><th>Quarto</th><th>Nome</th><th class="num">Valor</th><th>Motivo</th><th>Por</th></tr>' + r.cancelamentos.lista.map(function (x) {
+          return '<tr><td>' + data(x.data) + '</td><td>' + esc(x.quarto) + '</td><td>' + esc(x.nome) + '</td><td class="num">' + euros(x.total) + '</td><td>' + esc(x.motivo) + '</td><td>' + esc(x.por) + '</td></tr>';
+        }).join('') + '</table>' : '') + '<p class="suave">As comissões da ifthenpay não entram nesta conta.</p></div>';
+      $$('[data-ges-doc]', $('#paFat')).forEach(function (b) { b.onclick = function () { abrirPdfGes(b.getAttribute('data-ges-doc'), 'a4'); }; });
+      $('#csvLinhas').onclick = function () {
+        exportarCsv('pequeno-almoco-' + r.de + '-a-' + r.ate + '.csv', [[r.agrupar === 'mes' ? 'Mês' : 'Dia', 'Reservas', 'Pessoas', 'Sem IVA', 'IVA', 'Total']].concat(
+          r.linhas.map(function (l) { return [r.agrupar === 'mes' ? l.periodo : data(l.periodo), l.reservas, l.pessoas, l.semIva, l.iva, l.total]; }),
+          [['Total', r.reservas, r.adultos + r.criancas610 + r.criancas05, r.semIva, r.iva, r.total]]));
+      };
+      $('#csvFaturas').onclick = function () {
+        exportarCsv('faturas-pequeno-almoco-' + r.de + '-a-' + r.ate + '.csv', [['Data', 'N.º fatura', 'Estado', 'Cliente', 'Quarto', 'Pagamento', 'Total']].concat(
+          r.listaFaturas.map(function (x) { return [data(x.data), x.numero, (FATURAS_PA[x.estado] || [x.estado])[0], x.cliente, x.quarto, metodoPa(x.metodo), x.total]; })));
+      };
+    }).catch(function () { if ($('#paFat')) $('#paFat').innerHTML = ''; });
+  }
+
+  /** Ficheiro CSV que o Excel abre diretamente (separador ";" e vírgula decimal, como no Excel português). */
+  function exportarCsv(nome, linhas) {
+    var csv = linhas.map(function (l) {
+      return l.map(function (v) {
+        var t = typeof v === 'number' ? String(Math.round(v * 100) / 100).replace('.', ',') : String(v === undefined || v === null ? '' : v);
+        return /[";\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+      }).join(';');
+    }).join('\r\n');
+    var blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = nome;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+
+  // ------------------------------------------------------------------ definições do pequeno-almoço (administrador)
+  function ecraPaDefinicoes() {
+    moldura('<p class="vazio">A carregar…</p>');
+    api('paObterDefinicoes').then(function (d) {
+      var c = d.config;
+      var campo = function (id, rot, v, tipo, extra) { return '<label for="' + id + '">' + rot + '</label><input type="' + (tipo || 'text') + '" id="' + id + '" value="' + esc(v) + '"' + (extra || '') + '>'; };
+      var sel = function (id, rot, opcoes) { return '<label for="' + id + '">' + rot + '</label><select id="' + id + '">' + opcoes.map(function (o) { return '<option value="' + o[0] + '">' + o[1] + '</option>'; }).join('') + '</select>'; };
+      var ch = d.ifthenpay;
+      var okCh = function (b) { return b ? '<span class="etiqueta e-ok">Guardada</span>' : '<span class="etiqueta e-neutra">Em falta</span>'; };
+      moldura(
+        '<h1 style="margin-bottom:14px">Definições do pequeno-almoço</h1>' +
+        '<div class="grelha">' +
+        '<div class="cartao"><h2>Serviço</h2>' +
+          sel('paAtivo', 'Reservas pelos hóspedes', [['NAO', 'Desligadas'], ['SIM', 'Ligadas']]) +
+          sel('paModoPagamento', 'Pagamentos', [['SIMULADO', 'Modo de teste (simulados, sem faturas)'], ['REAL', 'Reais (ifthenpay + GESFaturação)']]) +
+          sel('paIgnorarHorario', 'Só em modo de teste: aceitar reservas a qualquer hora', [['NAO', 'Não'], ['SIM', 'Sim']]) +
+          '<p class="suave">Arranque previsto: 01/04/2027. Para ligar a sério: pagamentos "Reais", horário "Não" e reservas "Ligadas".</p></div>' +
+        '<div class="cartao"><h2>Preços e horário</h2>' +
+          campo('paPrecoAdulto', 'Adulto, 11 anos ou mais (€, IVA incluído)', String(c.paPrecoAdulto).replace('.', ',')) +
+          campo('paPrecoCrianca', 'Criança dos 6 aos 10 anos (€, IVA incluído)', String(c.paPrecoCrianca).replace('.', ',')) +
+          '<p class="suave">Crianças até aos 5 anos: grátis.</p>' +
+          campo('paHoras', 'Horas de chegada (separadas por vírgulas)', c.paHoras) +
+          campo('paAbre', 'A página abre às (fecha sempre às 23h59)', c.paAbre) +
+          campo('paMinutosPagamento', 'Minutos para pagar antes de a reserva expirar', c.paMinutosPagamento, 'number') +
+          campo('paDiasSemServico', 'Dias sem serviço (aaaa-mm-dd, separados por vírgulas)', c.paDiasSemServico) + '</div>' +
+        '<div class="cartao"><h2>Textos para os hóspedes</h2>' +
+          campo('paNomeAlojamento', 'Nome do alojamento', c.paNomeAlojamento) +
+          campo('paLocal', 'Onde é servido (português)', c.paLocal) + campo('paLocalEn', 'Onde é servido (inglês)', c.paLocalEn) +
+          '<label for="paDescricao">O que inclui (português) — opcional</label><textarea id="paDescricao">' + esc(c.paDescricao) + '</textarea>' +
+          '<label for="paDescricaoEn">O que inclui (inglês) — opcional</label><textarea id="paDescricaoEn">' + esc(c.paDescricaoEn) + '</textarea></div>' +
+        '<div class="cartao"><h2>Emails</h2>' +
+          campo('paEmailResposta', 'Respostas dos hóspedes vão para', c.paEmailResposta, 'email') +
+          campo('paEmailEquipa', 'Lista do dia (00h20) e avisos para', c.paEmailEquipa, 'email') +
+          campo('paEmailTeste', 'Email de teste (se preenchido, os emails aos hóspedes vão só para aqui)', c.paEmailTeste, 'email') +
+          campo('paApagarAlergiasDias', 'Apagar as alergias ao fim de (dias)', c.paApagarAlergiasDias, 'number') +
+          campo('paUrlPagina', 'Endereço da página dos hóspedes', c.paUrlPagina) + '</div>' +
+        '</div><div class="cartao"><button class="btn" id="paGravarGerais">Gravar serviço, preços, textos e emails</button></div>' +
+        '<div class="grelha">' +
+        '<div class="cartao"><h2>Faturação (GESFaturação)</h2>' +
+          (d.gesLigado ? '<p><span class="etiqueta e-ok">Ligado</span> Mesma ligação da engomadoria.</p>' : '<p><span class="etiqueta e-neutra">Desligado</span> A chave da API grava-se nas Definições da engomadoria.</p>') +
+          '<div class="grelha" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">' +
+          '<div>' + campo('paGesSerie', 'N.º da série (nova, ex.: AL)', c.paGesSerie) + '</div><div>' + campo('paGesArtigo', 'N.º do artigo "Pequeno-almoço europeu"', c.paGesArtigo) + '</div>' +
+          '<div>' + campo('paGesIva', 'N.º da taxa de IVA no GES', c.paGesIva) + '</div><div>' + campo('paGesTaxaIva', 'Taxa de IVA (%)', c.paGesTaxaIva) + '</div>' +
+          '<div>' + campo('paGesPagamentoMbway', 'N.º do meio de pagamento MB WAY', c.paGesPagamentoMbway) + '</div><div>' + campo('paGesPagamentoCartao', 'N.º do meio de pagamento Cartão', c.paGesPagamentoCartao) + '</div></div>' +
+          sel('paGesFinalizar', 'Faturas', [['SIM', 'Finalizadas logo (o hóspede recebe o PDF)'], ['NAO', 'Em rascunho (finalizo eu; o hóspede não recebe PDF)']]) +
+          '<p class="suave">Os números vêm do GESFaturação. Em Definições da engomadoria, "Verificar ligação" mostra as séries, taxas e artigos com os números.</p>' +
+          '<p><button class="btn sec" id="paGravarFat">Gravar faturação</button></p></div>' +
+        '<div class="cartao"><h2>ifthenpay</h2>' +
+          '<table><tr><td>Chave MB WAY</td><td>' + okCh(ch.mbway) + '</td></tr><tr><td>Chave de cartão (CCARD)</td><td>' + okCh(ch.cartao) + '</td></tr><tr><td>Chave anti-phishing</td><td>' + okCh(ch.antiPhishing) + '</td></tr></table>' +
+          '<label for="ifMb">Chave MB WAY</label><input type="password" id="ifMb" autocomplete="off" placeholder="Cola só para trocar">' +
+          '<label for="ifCc">Chave de cartão (CCARD)</label><input type="password" id="ifCc" autocomplete="off" placeholder="Cola só para trocar">' +
+          '<label for="ifAp">Chave anti-phishing</label><input type="password" id="ifAp" autocomplete="off" placeholder="Cola só para trocar">' +
+          '<p class="suave">As chaves ficam no servidor, fora da folha de dados, e nunca voltam a aparecer neste ecrã.</p>' +
+          '<p><button class="btn sec" id="paGravarChaves">Guardar chaves</button></p>' +
+          '<label>Endereço do aviso de pagamento (callback) a dar à ifthenpay</label><div class="link-quarto" style="background:#f6f7f8;padding:8px;border-radius:6px">' + esc(d.urlCallback) + '</div></div>' +
+        '<div class="cartao"><h2>Tarefa automática</h2><p>' + (d.tarefaLigada ? '<span class="etiqueta e-ok">Ligada</span>' : '<span class="etiqueta e-aviso">Desligada</span>') +
+          ' De 10 em 10 minutos: fecha pagamentos expirados, repete faturas e emails que falharam, apaga alergias antigas e envia a lista do dia às 00h20.</p>' +
+          (d.tarefaLigada ? '' : '<p><button class="btn" id="paTarefas">Ligar tarefa automática</button></p>') +
+          (d.folhaId ? '<p class="suave">Folha de dados: <a href="https://docs.google.com/spreadsheets/d/' + esc(d.folhaId) + '/edit" target="_blank" rel="noopener">abrir no Google Drive</a> (não alterar à mão).</p>' : '') + '</div>' +
+        '</div>' +
+        '<div class="cartao"><h2>Quartos e QR codes</h2><p class="suave">Cada quarto tem um endereço próprio, com um código difícil de adivinhar. É este endereço que vai no QR code do cartão. ' +
+          '"Código novo" faz o QR code antigo deixar de funcionar (é preciso imprimir o cartão outra vez).</p>' +
+          '<div style="overflow-x:auto"><table><tr><th>Nome</th><th>Ordem</th><th>Ativo</th><th>Endereço do QR code</th><th></th></tr>' +
+          d.quartos.map(function (q) { return linhaQuarto(q, c.paUrlPagina); }).join('') + linhaQuarto({}, c.paUrlPagina) + '</table></div></div>' +
+        cartaoUtilizadores(d.utilizadores)
+      );
+      ['paAtivo', 'paModoPagamento', 'paIgnorarHorario', 'paGesFinalizar'].forEach(function (k) { $('#' + k).value = c[k]; });
+      $('#paGravarGerais').onclick = function () {
+        var dados = {};
+        ['paAtivo', 'paModoPagamento', 'paIgnorarHorario', 'paPrecoAdulto', 'paPrecoCrianca', 'paHoras', 'paAbre', 'paMinutosPagamento', 'paDiasSemServico',
+          'paNomeAlojamento', 'paLocal', 'paLocalEn', 'paDescricao', 'paDescricaoEn', 'paEmailResposta', 'paEmailEquipa', 'paEmailTeste', 'paApagarAlergiasDias', 'paUrlPagina']
+          .forEach(function (k) { dados[k] = $('#' + k).value; });
+        if (dados.paAtivo === 'SIM' && dados.paModoPagamento === 'REAL' && !confirm('Ligar as reservas com pagamentos reais? A partir de agora os hóspedes pagam e recebem fatura.')) return;
+        api('paGuardarDefinicoes', dados).then(function () { mensagem('Definições gravadas.'); ecraPaDefinicoes(); }).catch(function () {});
+      };
+      $('#paGravarFat').onclick = function () {
+        var dados = {};
+        ['paGesSerie', 'paGesArtigo', 'paGesIva', 'paGesTaxaIva', 'paGesPagamentoMbway', 'paGesPagamentoCartao', 'paGesFinalizar'].forEach(function (k) { dados[k] = $('#' + k).value; });
+        api('paGuardarDefinicoes', dados).then(function () { mensagem('Faturação gravada.'); }).catch(function () {});
+      };
+      $('#paGravarChaves').onclick = function () {
+        var dados = { mbway: $('#ifMb').value, cartao: $('#ifCc').value, antiPhishing: $('#ifAp').value };
+        $('#ifMb').value = ''; $('#ifCc').value = ''; $('#ifAp').value = '';
+        api('paGuardarChaves', dados).then(function () { dados = null; mensagem('Chaves guardadas.'); ecraPaDefinicoes(); }).catch(function () { dados = null; });
+      };
+      if ($('#paTarefas')) $('#paTarefas').onclick = function () { api('paLigarTarefas').then(function () { mensagem('Tarefa automática ligada.'); ecraPaDefinicoes(); }).catch(function () {}); };
+      $$('[data-gravar-quarto]').forEach(function (b) {
+        b.onclick = function () {
+          var tr = b.closest('tr');
+          api('paGuardarQuarto', { id: b.getAttribute('data-gravar-quarto'), nome: $('.qNome', tr).value, ordem: $('.qOrdem', tr).value, ativo: $('.qAtivo', tr).checked })
+            .then(function () { mensagem('Quarto gravado.'); ecraPaDefinicoes(); }).catch(function () {});
+        };
+      });
+      $$('[data-codigo-quarto]').forEach(function (b) {
+        b.onclick = function () {
+          if (!confirm('Gerar um código novo para ' + $('.qNome', b.closest('tr')).value + '? O QR code atual deixa de funcionar.')) return;
+          api('paNovoCodigo', { id: b.getAttribute('data-codigo-quarto') }).then(function () { mensagem('Código novo gerado. Imprime o cartão outra vez.'); ecraPaDefinicoes(); }).catch(function () {});
+        };
+      });
+      $$('[data-copiar]').forEach(function (b) {
+        b.onclick = function () {
+          var t = b.getAttribute('data-copiar');
+          if (navigator.clipboard) navigator.clipboard.writeText(t).then(function () { mensagem('Endereço copiado.'); }, function () { prompt('Copia o endereço:', t); });
+          else prompt('Copia o endereço:', t);
+        };
+      });
+      ligarUtilizadores(function () { ecraPaDefinicoes(); });
+    }).catch(function () {});
+  }
+
+  function linhaQuarto(q, urlPagina) {
+    var novo = !q.id;
+    var url = novo ? '' : String(urlPagina || '') + '?q=' + q.codigo;
+    return '<tr><td><input type="text" class="qNome" value="' + esc(q.nome || '') + '" placeholder="' + (novo ? 'Novo quarto' : '') + '"></td>' +
+      '<td><input type="number" class="qOrdem" value="' + esc(q.ordem || '') + '" style="width:70px"></td>' +
+      '<td><input type="checkbox" class="qAtivo"' + (novo || q.ativo === 'SIM' ? ' checked' : '') + '></td>' +
+      '<td>' + (novo ? '<span class="suave">gerado ao acrescentar</span>' : '<span class="link-quarto">' + esc(url) + '</span>') + '</td>' +
+      '<td class="linha"><button class="btn peq" data-gravar-quarto="' + esc(q.id || '') + '">' + (novo ? 'Acrescentar' : 'Gravar') + '</button>' +
+      (novo ? '' : '<button class="btn sec peq" data-copiar="' + esc(url) + '">Copiar</button><button class="btn sec peq" data-codigo-quarto="' + esc(q.id) + '">Código novo</button>') + '</td></tr>';
+  }
+
   // ------------------------------------------------------------------ arranque
   var guardada = memoria.ler();
   if (guardada) {
-    try { var s = JSON.parse(guardada); estado.token = s.token; estado.utilizador = s.utilizador; irPara('inicio'); }
+    try {
+      var s = JSON.parse(guardada); estado.token = s.token; estado.utilizador = s.utilizador;
+      var neg = memoria.lerNegocio();
+      if (neg && meusNegocios().indexOf(neg) >= 0) entrarNegocio(neg); else escolherNegocio();
+    }
     catch (e) { mostrarEntrada(); }
   } else {
     mostrarEntrada();
